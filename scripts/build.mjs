@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import svg2ttf from "svg2ttf";
@@ -8,7 +8,7 @@ import SVGIcons2SVGFontStream from "svgicons2svgfont";
 import svgpath from "svgpath";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const SOURCE_DIR = join(ROOT, "node_modules/@lobehub/icons/es");
+const SOURCE_DIR = join(ROOT, "node_modules/@lobehub/icons-static-svg/icons");
 const DIST_DIR = join(ROOT, "dist");
 const TTF_PATH = join(DIST_DIR, "lobe-icons.ttf");
 const CODEPOINTS_PATH = join(ROOT, "codepoints.json");
@@ -30,6 +30,7 @@ const WIN_ASCENT =
 
 async function main() {
   const icons = collectIcons();
+  if (icons.length === 0) throw new Error(`No monochrome SVGs in ${SOURCE_DIR}`);
   const pins = assignCodepoints(icons, readCodepoints());
   const svgFont = repositionSvgFont(await generateSvgFont(icons, pins));
   const ttf = buildTtf(svgFont, icons, pins);
@@ -38,7 +39,7 @@ async function main() {
   writeFileSync(TTF_PATH, ttf);
   writeCodepoints(pins);
 
-  console.log(`collected ${icons.length} icons from @lobehub/icons`);
+  console.log(`collected ${icons.length} icons from @lobehub/icons-static-svg`);
   console.log(
     `mapped ${icons.length} glyphs into ${formatCodepoint(BASE_CODEPOINT)}-${formatCodepoint(Math.max(...pins.values()))}`,
   );
@@ -46,27 +47,10 @@ async function main() {
 }
 
 function collectIcons() {
-  return readdirSync(SOURCE_DIR, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => ({
-      name: entry.name.toLowerCase(),
-      sourceName: entry.name,
-    }))
-    .filter((icon) => /^[a-z0-9]+$/.test(icon.name))
-    .filter((icon) =>
-      hasFile(join(SOURCE_DIR, icon.sourceName, "components/Mono.js")),
-    )
+  return readdirSync(SOURCE_DIR)
+    .filter((file) => /^[a-z0-9]+\.svg$/.test(file))
+    .map((file) => ({ name: file.slice(0, -4), file }))
     .sort((left, right) => left.name.localeCompare(right.name));
-}
-
-function hasFile(path) {
-  try {
-    readFileSync(path, "utf8");
-    return true;
-  } catch (error) {
-    if (error.code === "ENOENT") return false;
-    throw error;
-  }
 }
 
 function readCodepoints() {
@@ -134,7 +118,11 @@ function generateSvgFont(icons, pins) {
     fontStream.on("error", reject);
 
     for (const icon of icons) {
-      const glyph = Readable.from([componentToSvg(icon.sourceName)]);
+      const svg = readFileSync(join(SOURCE_DIR, icon.file), "utf8");
+      // The font converter needs numeric dimensions. Keep the SVG's viewBox.
+      const glyph = Readable.from([
+        svg.replace(/<svg\b[^>]*>/, (tag) => tag.replace(/ (width|height)="1em"/g, ' $1="24"')),
+      ]);
       glyph.metadata = {
         name: icon.name,
         unicode: [String.fromCodePoint(pins.get(icon.name))],
@@ -144,48 +132,6 @@ function generateSvgFont(icons, pins) {
 
     fontStream.end();
   });
-}
-
-function componentToSvg(sourceName) {
-  let source = readFileSync(
-    join(SOURCE_DIR, sourceName, "components/Mono.js"),
-    "utf8",
-  );
-  let paths = pathData(source);
-
-  if (paths.length === 0) {
-    source = readFileSync(
-      join(SOURCE_DIR, sourceName, "components/Color.js"),
-      "utf8",
-    );
-    paths = pathData(source);
-  }
-  if (paths.length === 0)
-    throw new Error(`No path data found for ${sourceName}`);
-
-  const viewBox = source.match(/viewBox: "([^"]+)"/)?.[1] ?? "0 0 24 24";
-  // Some icons (e.g. ZenMux) author their path in a larger coordinate space and
-  // fit it to the viewBox with a wrapping <g transform="scale(...)">. Bake that
-  // transform into the path data; otherwise the oversized outline escapes the
-  // viewBox and blows out the font's bounds and vertical metrics.
-  const transform = source.match(/transform: "([^"]+)"/)?.[1];
-  const body = paths
-    .map((path) => {
-      const d = transform
-        ? svgpath(path).transform(transform).round(3).toString()
-        : path;
-      return `<path d="${escapeXml(d)}"/>`;
-    })
-    .join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}">${body}</svg>`;
-}
-
-function pathData(source) {
-  return [...source.matchAll(/\bd: "([^"]+)"/g)].map((match) => match[1]);
-}
-
-function escapeXml(value) {
-  return value.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
 }
 
 function repositionSvgFont(svgFont) {

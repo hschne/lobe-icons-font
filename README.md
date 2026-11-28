@@ -2,13 +2,13 @@
 
 # Lobe Icons Font
 
-A glyph font of **309 monochrome AI / LLM provider logos** for terminals,
+A glyph font of **monochrome AI / LLM provider logos** for terminals,
 status bars, and the web.
 
 [Browse the icons](https://lif.hansschnedlitz.com/) ·
 [Source icons by LobeHub](https://github.com/lobehub/lobe-icons)
 
-<img src="docs/assets/preview.png" alt="All 309 Lobe Icons Font glyphs, each shown next to its name" width="100%" />
+<img src="docs/assets/preview.png" alt="Lobe Icons Font glyphs, each shown next to its name" width="100%" />
 
 </div>
 
@@ -53,7 +53,7 @@ On the **Web**, load the hosted stylesheet and use a class per icon:
 npm run build
 ```
 
-The build is one Node script. It collects monochrome icons from `@lobehub/icons/es/*/components/Mono.js` and generates the TTF. The package version and releases mirror `@lobehub/icons`.
+The font is generated from the monochrome files in LobeHub’s `@lobehub/icons-static-svg` package. The font has its own version; release notes record the exact SVG package version used.
 
 ## Trademark & license
 

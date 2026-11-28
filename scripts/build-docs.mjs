@@ -7,8 +7,7 @@
 //   docs/assets/lobe-icons.css   @font-face + .li base + .li-<slug>::before classes
 //   docs/_data/icons.json        [{ slug, title, codepoint, hex }] for the grid
 //
-// Titles come from @lobehub/icons es/<Name>/style.js (TITLE), joined to our slug
-// via lowercased folder name — the same slug rule scripts/build.mjs uses.
+// Read titles from the same SVG files used to build the font.
 
 import {
   copyFileSync,
@@ -18,10 +17,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const ICONS_PKG = join(ROOT, "node_modules/@lobehub/icons/es");
+const ICONS_PKG = join(ROOT, "node_modules/@lobehub/icons-static-svg/icons");
 const DIST_TTF = join(ROOT, "dist/lobe-icons.ttf");
 const CODEPOINTS_PATH = join(ROOT, "codepoints.json");
 const ASSETS_DIR = join(ROOT, "docs/assets");
@@ -30,11 +29,12 @@ const DATA_DIR = join(ROOT, "docs/_data");
 const FONT_FAMILY = "Lobe Icons";
 const CLASS_PREFIX = "li";
 
-async function main() {
+function main() {
   const codepoints = readCodepoints();
-  const titles = await readTitles();
+  const titles = readTitles();
 
   const icons = Object.entries(codepoints)
+    .filter(([slug]) => titles.has(slug))
     .map(([slug, codepoint]) => ({
       slug,
       title: titles.get(slug) ?? slug,
@@ -74,29 +74,14 @@ function readCodepoints() {
   return JSON.parse(raw);
 }
 
-// Map slug -> TITLE by importing each es/<Name>/style.js (plain ESM, no React).
-async function readTitles() {
-  let entries;
-  try {
-    entries = readdirSync(ICONS_PKG, { withFileTypes: true });
-  } catch (error) {
-    if (error.code === "ENOENT") {
-      throw new Error("@lobehub/icons not installed. Run `npm install` first.");
-    }
-    throw error;
-  }
-
+function readTitles() {
   const titles = new Map();
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const stylePath = join(ICONS_PKG, entry.name, "style.js");
-    try {
-      const module = await import(pathToFileURL(stylePath).href);
-      if (module.TITLE) titles.set(entry.name.toLowerCase(), module.TITLE);
-    } catch (error) {
-      if (error.code === "ERR_MODULE_NOT_FOUND") continue;
-      throw error;
-    }
+  for (const file of readdirSync(ICONS_PKG)) {
+    if (!/^[a-z0-9]+\.svg$/.test(file)) continue;
+    const svg = readFileSync(join(ICONS_PKG, file), "utf8");
+    const title = svg.match(/<title>([^<]+)<\/title>/)?.[1];
+    const slug = file.slice(0, -4);
+    titles.set(slug, title?.replaceAll("&amp;", "&") ?? slug);
   }
   return titles;
 }
@@ -133,7 +118,9 @@ function renderCss(icons) {
   return `${header}\n\n${fontFace}\n\n${base}\n\n${glyphs}\n`;
 }
 
-main().catch((error) => {
+try {
+  main();
+} catch (error) {
   console.error(error.message);
   process.exit(1);
-});
+}
