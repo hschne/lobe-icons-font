@@ -5,17 +5,12 @@ on:
     workflows: [Release icons]
     types: [completed]
     branches: [main]
-  schedule:
-    - cron: '43 * * * *'
   workflow_dispatch:
 
 permissions:
   actions: read
   contents: read
   issues: write
-  pull-requests: read
-  checks: read
-  statuses: read
 
 concurrency:
   group: release-health

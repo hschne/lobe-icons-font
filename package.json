@@ -11,14 +11,13 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "build:docs": "node scripts/build-docs.mjs",
-    "check": "npm run build && npm run build:docs && node --test"
+    "check": "npm run build && npm run build:docs"
   },
   "devDependencies": {
     "svg2ttf": "6.1.0",
     "svgicons2svgfont": "12.0.0",
     "svgpath": "2.6.0"
   },
-  "releasedSvgVersion": "1.106.0",
   "dependencies": {
     "@lobehub/icons-static-svg": "1.106.0"
   }

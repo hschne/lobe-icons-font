@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
   schedule:
-    # Reconcile bot merges (which do not trigger push workflows) and retry failures.
     - cron: '17 4 * * *'
   workflow_dispatch:
 
@@ -38,23 +37,32 @@ jobs:
       - name: Determine whether a new release is needed
         id: version
         run: |
-          svg=$(node -p "require('./package.json').dependencies['@lobehub/icons-static-svg']")
-          previous=$(node -p "require('./package.json').releasedSvgVersion")
+          current=$(node -p "require('./package.json').dependencies['@lobehub/icons-static-svg']")
           version=$(node -p "require('./package.json').version")
+          svg="$current"
           publish=true
-          if [[ "$svg" != "$previous" ]]; then
-            version=$(node -p 'const [major, minor] = process.argv[1].split("."); [major, Number(minor) + 1, 0].join(".")' "$version")
-          elif gh release view "v$version" --json isDraft,assets --jq \
-              'select(.isDraft == false and any(.assets[]; .name == "lobe-icons.ttf")) | true' | grep -Fxq true; then
-            publish=false
+          if gh release view "v$version" >/dev/null 2>&1; then
+            svg=$(npm view @lobehub/icons-static-svg version)
+            if [[ "$svg" == "$current" ]]; then
+              publish=false
+            else
+              version=$(node -p 'const [major, minor] = process.argv[1].split("."); [major, Number(minor) + 1, 0].join(".")' "$version")
+            fi
           fi
+
           {
             echo "svg=$svg"
             echo "version=$version"
+            echo "update=$([[ "$svg" != "$current" ]] && echo true || echo false)"
             echo "publish=$publish"
             echo "build=$([[ "$publish" == true || "$GITHUB_EVENT_NAME" == push ]] && echo true || echo false)"
           } >> "$GITHUB_OUTPUT"
-      - name: Install locked dependencies and build
+      - name: Install new SVG release
+        if: steps.version.outputs.update == 'true'
+        env:
+          SVG_VERSION: ${{ steps.version.outputs.svg }}
+        run: npm install --save-exact --ignore-scripts "@lobehub/icons-static-svg@$SVG_VERSION"
+      - name: Build font and site assets
         if: steps.version.outputs.build == 'true'
         run: npm ci --ignore-scripts && npm run check
       - uses: ruby/setup-ruby@v1
@@ -81,10 +89,8 @@ jobs:
         if: steps.version.outputs.publish == 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
-          SVG_VERSION: ${{ steps.version.outputs.svg }}
         run: |
           npm version "$VERSION" --allow-same-version --no-git-tag-version
-          npm pkg set "releasedSvgVersion=$SVG_VERSION"
           git add package.json package-lock.json codepoints.json
           if ! git diff --cached --quiet; then
             git -c user.name='github-actions[bot]' \
@@ -101,12 +107,6 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           SVG_VERSION: ${{ steps.version.outputs.svg }}
         run: |
-          tag="v$VERSION"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/lobe-icons.ttf --clobber
-            gh release edit "$tag" --draft=false --latest
-          else
-            gh release create "$tag" dist/lobe-icons.ttf --target "$(git rev-parse HEAD)" \
-              --title "$tag" --latest \
-              --notes "Built from [@lobehub/icons-static-svg $SVG_VERSION](https://www.npmjs.com/package/@lobehub/icons-static-svg/v/$SVG_VERSION)."
-          fi
+          gh release create "v$VERSION" dist/lobe-icons.ttf --target "$(git rev-parse HEAD)" \
+            --title "v$VERSION" --latest \
+            --notes "Built from [@lobehub/icons-static-svg $SVG_VERSION](https://www.npmjs.com/package/@lobehub/icons-static-svg/v/$SVG_VERSION)."
