@@ -53,7 +53,7 @@ On the **Web**, load the hosted stylesheet and use a class per icon:
 npm run build
 ```
 
-The font is generated from the monochrome files in LobeHub’s `@lobehub/icons-static-svg` package. The font has its own version; release notes record the exact SVG package version used.
+The font is generated from the monochrome files in LobeHub’s `@lobehub/icons-static-svg` package. Release tags track `@lobehub/icons`; release notes record the exact SVG package version used to build the font.
 
 ## Trademark & license
 

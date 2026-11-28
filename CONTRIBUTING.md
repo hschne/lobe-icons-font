@@ -2,8 +2,8 @@
 
 Run `mise install && mise run check` to build the font and generate site assets.
 
-`Release icons` checks npm daily and publishes the font and Pages site when the
-SVG package changes. Existing glyph slots stay reserved in `codepoints.json`.
+`Release icons` checks npm daily and publishes when `@lobehub/icons` has a new
+version. The font is built from `@lobehub/icons-static-svg`. Existing glyph slots stay reserved in `codepoints.json`.
 
 `Release health` emails once on the third consecutive failed release run.
 Set `RELEASE_ALERT_FROM` to a verified Resend sender. The key and recipient go in

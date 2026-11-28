@@ -42,16 +42,12 @@ jobs:
         id: version
         run: |
           current=$(node -p "require('./package.json').dependencies['@lobehub/icons-static-svg']")
-          version=$(node -p "require('./package.json').version")
+          version=$(npm view @lobehub/icons version)
           svg="$current"
-          publish=true
-          if gh release view "v$version" >/dev/null 2>&1; then
+          publish=false
+          if ! gh release view "v$version" >/dev/null 2>&1; then
             svg=$(npm view @lobehub/icons-static-svg version)
-            if [[ "$svg" == "$current" ]]; then
-              publish=false
-            else
-              version=$(node -p 'const [major, minor] = process.argv[1].split("."); [major, Number(minor) + 1, 0].join(".")' "$version")
-            fi
+            publish=true
           fi
 
           {
@@ -145,4 +141,4 @@ jobs:
         run: |
           gh release create "v$VERSION" lobe-icons.ttf --target "$TARGET" \
             --title "v$VERSION" --latest \
-            --notes "Built from [@lobehub/icons-static-svg $SVG_VERSION](https://www.npmjs.com/package/@lobehub/icons-static-svg/v/$SVG_VERSION)."
+            --notes "Tracks [@lobehub/icons $VERSION](https://www.npmjs.com/package/@lobehub/icons/v/$VERSION). Built from [@lobehub/icons-static-svg $SVG_VERSION](https://www.npmjs.com/package/@lobehub/icons-static-svg/v/$SVG_VERSION)."
