@@ -1,6 +1,6 @@
 {
   "name": "lobe-icons-font",
-  "version": "5.23.0",
+  "version": "6.0.0",
   "private": true,
   "description": "Glyph font of lobehub AI/LLM provider icons for terminals and waybar",
   "license": "MIT",
@@ -11,14 +11,15 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "build:docs": "node scripts/build-docs.mjs",
-    "check": "tmp=$(mktemp -d) && cp codepoints.json dist/lobe-icons.ttf \"$tmp/\" && npm run build && cmp \"$tmp/codepoints.json\" codepoints.json && cmp \"$tmp/lobe-icons.ttf\" dist/lobe-icons.ttf"
-  },
-  "dependencies": {
-    "@lobehub/icons": "5.23.0"
+    "check": "npm run build && npm run build:docs && node --test"
   },
   "devDependencies": {
     "svg2ttf": "6.1.0",
     "svgicons2svgfont": "12.0.0",
     "svgpath": "2.6.0"
+  },
+  "releasedSvgVersion": "1.106.0",
+  "dependencies": {
+    "@lobehub/icons-static-svg": "1.106.0"
   }
 }

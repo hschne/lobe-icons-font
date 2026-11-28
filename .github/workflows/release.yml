@@ -1,8 +1,11 @@
 name: Release icons
 
 on:
+  push:
+    branches: [main]
   schedule:
-    - cron: "17 4 * * *"
+    # Reconcile bot merges (which do not trigger push workflows) and retry failures.
+    - cron: '17 4 * * *'
   workflow_dispatch:
 
 permissions:
@@ -14,203 +17,96 @@ concurrency:
   group: release-icons
   cancel-in-progress: false
 
-defaults:
-  run:
-    shell: bash
-
 jobs:
-  detect:
+  publish:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.versions.outputs.version }}
-      should_build: ${{ steps.versions.outputs.should_build }}
-
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
-
-      - name: Check latest @lobehub/icons release
-        id: versions
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          cache: npm
+      - name: Determine whether a new release is needed
+        id: version
         run: |
-          current_package="$(node -p "require('./package.json').version")"
-          current_icons="$(node -p "require('./package.json').dependencies['@lobehub/icons']")"
-          version="$(npm view @lobehub/icons version)"
-          tag="v$version"
-
-          should_build=false
-          if [[ "$current_package" != "$version" || "$current_icons" != "$version" ]]; then
-            should_build=true
-          elif ! gh release view "$tag" >/dev/null 2>&1; then
-            should_build=true
+          svg=$(node -p "require('./package.json').dependencies['@lobehub/icons-static-svg']")
+          previous=$(node -p "require('./package.json').releasedSvgVersion")
+          version=$(node -p "require('./package.json').version")
+          publish=true
+          if [[ "$svg" != "$previous" ]]; then
+            version=$(node -p 'const [major, minor] = process.argv[1].split("."); [major, Number(minor) + 1, 0].join(".")' "$version")
+          elif gh release view "v$version" --json isDraft,assets --jq \
+              'select(.isDraft == false and any(.assets[]; .name == "lobe-icons.ttf")) | true' | grep -Fxq true; then
+            publish=false
           fi
-
           {
+            echo "svg=$svg"
             echo "version=$version"
-            echo "should_build=$should_build"
+            echo "publish=$publish"
+            echo "build=$([[ "$publish" == true || "$GITHUB_EVENT_NAME" == push ]] && echo true || echo false)"
           } >> "$GITHUB_OUTPUT"
-
-  build-font:
-    if: needs.detect.outputs.should_build == 'true'
-    runs-on: ubuntu-latest
-    needs: detect
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ github.ref_name }}
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Update package to matching icon release
-        run: |
-          version="${{ needs.detect.outputs.version }}"
-          npm pkg set "version=$version"
-          npm install --save-exact "@lobehub/icons@$version"
-
-      - name: Build font
-        run: npm run build
-
-      - name: Commit version and codepoints
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          git add package.json package-lock.json codepoints.json
-          if git diff --cached --quiet; then
-            exit 0
-          fi
-
-          git commit -m "Release lobe-icons-font ${{ needs.detect.outputs.version }}"
-          git push
-
-      - name: Upload font artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: lobe-icons-font
-          path: dist/lobe-icons.ttf
-
-  build-docs:
-    if: needs.detect.outputs.should_build == 'true'
-    runs-on: ubuntu-latest
-    needs:
-      - detect
-      - build-font
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ github.ref_name }}
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Download font artifact
-        uses: actions/download-artifact@v8
-        with:
-          name: lobe-icons-font
-          path: dist
-
-      - name: Generate docs assets
-        run: npm run build:docs
-
-      - name: Setup Ruby
-        uses: ruby/setup-ruby@v1
+      - name: Install locked dependencies and build
+        if: steps.version.outputs.build == 'true'
+        run: npm ci && npm run check
+      - uses: ruby/setup-ruby@v1
+        if: steps.version.outputs.build == 'true'
         env:
           BUNDLE_GEMFILE: ${{ github.workspace }}/docs/Gemfile
         with:
           bundler-cache: true
-
-      - name: Setup Pages
+      - uses: actions/configure-pages@v6
+        if: steps.version.outputs.build == 'true'
         id: pages
-        uses: actions/configure-pages@v6
-
       - name: Build docs
+        if: steps.version.outputs.build == 'true'
         working-directory: docs
-        run: bundle exec jekyll build --baseurl "${{ steps.pages.outputs.base_path }}"
+        run: bundle exec jekyll build --baseurl "$BASE_PATH"
         env:
+          BASE_PATH: ${{ steps.pages.outputs.base_path }}
           JEKYLL_ENV: production
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v5
+      - uses: actions/upload-pages-artifact@v5
+        if: steps.version.outputs.build == 'true'
         with:
           path: docs/_site
-
-  publish-release:
-    if: needs.detect.outputs.should_build == 'true'
-    runs-on: ubuntu-latest
-    needs:
-      - detect
-      - build-font
-
-    steps:
-      - name: Download font artifact
-        uses: actions/download-artifact@v8
-        with:
-          name: lobe-icons-font
-          path: dist
-
-      - name: Create GitHub release
+      - name: Record version and codepoints
+        if: steps.version.outputs.publish == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.version.outputs.version }}
+          SVG_VERSION: ${{ steps.version.outputs.svg }}
         run: |
-          version="${{ needs.detect.outputs.version }}"
-          tag="v$version"
-          lobe_icons_release_url="https://github.com/lobehub/lobe-icons/releases/tag/$tag"
-          notes_file="$(mktemp)"
-
-          cat > "$notes_file" <<EOF
-          This release mirrors the corresponding lobe-icons release: [lobehub/lobe-icons $tag]($lobe_icons_release_url).
-
-          Built from @lobehub/icons $version.
-          EOF
-
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag already exists."
-            exit 0
+          npm version "$VERSION" --allow-same-version --no-git-tag-version
+          npm pkg set "releasedSvgVersion=$SVG_VERSION"
+          git add package.json package-lock.json codepoints.json
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Release lobe-icons-font $VERSION"
+            git push origin HEAD:main
           fi
-
-          gh release create \
-            "$tag" \
-            dist/lobe-icons.ttf \
-            --title "$tag" \
-            --notes-file "$notes_file"
-
-  deploy-docs:
-    if: needs.detect.outputs.should_build == 'true'
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
-    needs:
-      - detect
-      - build-docs
-      - publish-release
-
-    steps:
-      - name: Deploy docs
+      - uses: actions/deploy-pages@v5
+        if: steps.version.outputs.build == 'true'
         id: deployment
-        uses: actions/deploy-pages@v5
+      - name: Publish font release
+        if: steps.version.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          SVG_VERSION: ${{ steps.version.outputs.svg }}
+        run: |
+          tag="v$VERSION"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/lobe-icons.ttf --clobber
+            gh release edit "$tag" --draft=false --latest
+          else
+            gh release create "$tag" dist/lobe-icons.ttf --target "$(git rev-parse HEAD)" \
+              --title "$tag" --latest \
+              --notes "Built from [@lobehub/icons-static-svg $SVG_VERSION](https://www.npmjs.com/package/@lobehub/icons-static-svg/v/$SVG_VERSION)."
+          fi
