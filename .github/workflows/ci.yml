@@ -24,7 +24,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run check
       - name: Check existing codepoints against the base branch
         if: github.event_name == 'pull_request'
