@@ -8,21 +8,25 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 
 concurrency:
   group: release-icons
   cancel-in-progress: false
 
 jobs:
-  publish:
+  build:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: write
+      pages: read
+    outputs:
+      deploy: ${{ steps.version.outputs.build }}
+      publish: ${{ steps.version.outputs.publish }}
+      version: ${{ steps.version.outputs.version }}
+      svg: ${{ steps.version.outputs.svg }}
+      commit: ${{ steps.record.outputs.commit }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -86,6 +90,7 @@ jobs:
         with:
           path: docs/_site
       - name: Record version and codepoints
+        id: record
         if: steps.version.outputs.publish == 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -98,15 +103,46 @@ jobs:
               commit -m "Release lobe-icons-font $VERSION"
             git push origin HEAD:main
           fi
-      - uses: actions/deploy-pages@v5
-        if: steps.version.outputs.build == 'true'
-        id: deployment
-      - name: Publish font release
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
         if: steps.version.outputs.publish == 'true'
+        with:
+          name: lobe-icons-font
+          path: dist/lobe-icons.ttf
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deployment
+
+  publish:
+    needs: [build, deploy]
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: lobe-icons-font
+      - name: Publish font release
         env:
-          VERSION: ${{ steps.version.outputs.version }}
-          SVG_VERSION: ${{ steps.version.outputs.svg }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+          SVG_VERSION: ${{ needs.build.outputs.svg }}
+          TARGET: ${{ needs.build.outputs.commit }}
         run: |
-          gh release create "v$VERSION" dist/lobe-icons.ttf --target "$(git rev-parse HEAD)" \
+          gh release create "v$VERSION" lobe-icons.ttf --target "$TARGET" \
             --title "v$VERSION" --latest \
             --notes "Built from [@lobehub/icons-static-svg $SVG_VERSION](https://www.npmjs.com/package/@lobehub/icons-static-svg/v/$SVG_VERSION)."
