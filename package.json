@@ -1,6 +1,6 @@
 {
   "name": "lobe-icons-font",
-  "version": "6.20.0",
+  "version": "6.21.0",
   "private": true,
   "description": "Glyph font of lobehub AI/LLM provider icons for terminals and waybar",
   "license": "MIT",
@@ -19,6 +19,6 @@
     "svgpath": "2.6.0"
   },
   "dependencies": {
-    "@lobehub/icons-static-svg": "1.106.0"
+    "@lobehub/icons-static-svg": "1.107.0"
   }
 }
